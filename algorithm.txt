@@ -1,0 +1,41 @@
+Depth map retrieval from a digital hologram with depth from focus
+(Madali et al., Applied Optics 2023 - Algorithm 1, as implemented in code/)
+
+Input : complex hologram H (Nx x Ny), wavelength lambda, pixel pitch p,
+        depth range [zmin, zmax], number of planes N = 250, patch size s, focus operator FM
+Output: depth map D (one plane index per pixel), all-in-focus image, 3D point cloud
+
+Part 1 - Reconstruction (asm_propagator.py)
+  for i = 1 .. N:
+      z_i = (zmax - zmin) / N * i + zmin                         # Eq. 3
+      R_i = | ASM(H, z_i) |                                      # amplitude of the propagated wave
+      (rook only: R_i is downsampled by 4, average of 4x4 pixels -> 1024 x 1024)
+  convert the whole stack R_1..R_N to gray-scale values 0..255
+
+Part 2 - Focus measure and plane selection (focus.py)
+  pad every R_i with s//2 zeros on each side
+  for i = 1 .. N:
+      for every pixel (m, n):
+          F_i(m, n) = FM( s x s patch of R_i centred on (m, n) )   # Eq. 5, operator applied to the patch only
+  mean(m, n) = average of F_1(m, n) .. F_N(m, n)
+  argmax      : d(m, n) = argmax_i  F_i(m, n)
+  auto-switch : d(m, n) = argmax_i | F_i(m, n) - mean(m, n) |    # Eq. 6, global max OR global min
+
+  focus operators (Pertuz's fmeasure.m):
+      GLVA : standard deviation of the patch
+      GLVN : variance / mean of the patch
+      CONT : mean over the patch of the 3x3 local contrast
+      GRAT : mean of the non-zero values of max(|dx|, |dy|)
+      LAPD : mean of |sum of 4 Laplacian filters| (including diagonals)
+      DCTE : mean over the patch of the 8x8 DCT energy ratio (AC energy / DC energy)
+
+Part 3 - Voting agreement (voting.py)
+  every s x s patch votes for its depth d for all the pixels it covers
+  for every pixel: D(m, n) = plane with the most votes
+  all-in-focus image: pixel (m, n) is taken from R_{D(m, n)}
+  3D point cloud: (x, y) from the pixel position, z = z_{D(m, n)}
+
+Evaluation (evaluate.py)
+  mask: remove the pixels with low variation over the stack (Otsu threshold) and background pixels
+  error = 1 / (Nx Ny) * sum over the counted pixels of | D(m, n) - D_gt(m, n) |   in planes, Eq. 7
+  repeated for 6 operators, patch sizes 5, 9, 13, 17, 21, argmax / auto-switch, with / without voting

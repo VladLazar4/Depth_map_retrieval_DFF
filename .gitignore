@@ -1,3 +1,10 @@
 /.venv
+__pycache__/
+*.pyc
+
+# datasets (too big, see data/README-data.txt)
 /data/rook_hologram_data
-/results/full_run
+/data/bcom/*/
+
+# reconstructed focal stacks (about 1 GB each, run.sh makes them again)
+/results/**/full_run
