@@ -84,6 +84,9 @@ elif [ "$MODE" = "test_focus" ]; then
 elif [ "$MODE" = "test_voting" ]; then
     echo "[SH] Running Part 3 voting test..."
     "$PYTHON_CMD" code/main.py test_voting "${@:2}"
+elif [ "$MODE" = "analysis" ]; then
+    echo "[SH] Part 4 analysis: comparison with the paper (reads results/*/metrics.csv, a few seconds)..."
+    "$PYTHON_CMD" code/analysis.py
 elif [ "$MODE" = "download_bcom" ]; then
     echo "[SH] Downloading the paper's scenes from b<>com (1 frame per scene)..."
     "$PYTHON_CMD" data/bcom/download_bcom.py "${@:2}"
@@ -92,6 +95,6 @@ elif [ "$MODE" = "full" ]; then
     "$PYTHON_CMD" code/main.py full "${@:2}"
 else
     echo "[SH] Unknown argument: $MODE"
-    echo "Usage: bash run.sh [full|test_reconstruction|test_focus|test_voting|download_bcom] [--data rook|bcom] [--downsample N]"
+    echo "Usage: bash run.sh [full|test_reconstruction|test_focus|test_voting|analysis|download_bcom] [--data rook|bcom] [--downsample N]"
     exit 1
 fi
