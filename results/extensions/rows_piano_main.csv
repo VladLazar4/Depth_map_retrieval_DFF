@@ -1,0 +1,77 @@
+scene,experiment,variant,value,note
+piano,baseline,GLVN,14.6114,"auto-switch, no voting"
+piano,paper,GLVN,10.8846,auto-switch + voting (paper)
+piano,E1 confidence voting,GLVN | z-score,10.5828,
+piano,E1 confidence voting,GLVN | z-score^2,10.4515,
+piano,E1 confidence voting,GLVN | relative peak,10.5134,
+piano,E2 confidence map,GLVN | most confident 10%,1.1858,
+piano,E2 confidence map,GLVN | most confident 25%,1.3464,
+piano,E2 confidence map,GLVN | most confident 50%,2.0214,
+piano,E2 confidence map,GLVN | most confident 75%,3.6988,
+piano,E2 confidence map,GLVN | most confident 90%,6.6246,
+piano,E2 confidence map,GLVN | most confident 100%,10.8846,
+piano,E2 confidence map,"GLVN | corr(confidence, error)",-0.3025,"correlation, not an error"
+piano,E3 sub-plane,GLVN,10.7626,
+piano,E6 fewer planes,GLVN | N = 125,11.0360,125 planes
+piano,E6 fewer planes,GLVN | N = 50,12.9146,50 planes
+piano,E6 fewer planes,GLVN | N = 25,26.7668,25 planes
+piano,E6 coarse-to-fine,GLVN | 25 + 21 planes,20.4826,46 FM values per pixel instead of 250
+piano,runtime,GLVN,23.8832,seconds for the 250 focus maps
+piano,baseline,DCTE,2.4463,"auto-switch, no voting"
+piano,paper,DCTE,1.1166,auto-switch + voting (paper)
+piano,E1 confidence voting,DCTE | z-score,1.0480,
+piano,E1 confidence voting,DCTE | z-score^2,1.0107,
+piano,E1 confidence voting,DCTE | relative peak,1.0423,
+piano,E2 confidence map,DCTE | most confident 10%,0.3283,
+piano,E2 confidence map,DCTE | most confident 25%,0.3703,
+piano,E2 confidence map,DCTE | most confident 50%,0.4301,
+piano,E2 confidence map,DCTE | most confident 75%,0.6214,
+piano,E2 confidence map,DCTE | most confident 90%,0.7504,
+piano,E2 confidence map,DCTE | most confident 100%,1.1166,
+piano,E2 confidence map,"DCTE | corr(confidence, error)",-0.2302,"correlation, not an error"
+piano,E3 sub-plane,DCTE,0.9888,
+piano,E6 fewer planes,DCTE | N = 125,1.2174,125 planes
+piano,E6 fewer planes,DCTE | N = 50,1.9716,50 planes
+piano,E6 fewer planes,DCTE | N = 25,11.7606,25 planes
+piano,E6 coarse-to-fine,DCTE | 25 + 21 planes,5.8896,46 FM values per pixel instead of 250
+piano,runtime,DCTE,138.0240,seconds for the 250 focus maps
+piano,baseline,LAPD,9.9875,"auto-switch, no voting"
+piano,paper,LAPD,7.4535,auto-switch + voting (paper)
+piano,E1 confidence voting,LAPD | z-score,7.3712,
+piano,E1 confidence voting,LAPD | z-score^2,7.3934,
+piano,E1 confidence voting,LAPD | relative peak,7.3734,
+piano,E2 confidence map,LAPD | most confident 10%,0.7454,
+piano,E2 confidence map,LAPD | most confident 25%,1.2002,
+piano,E2 confidence map,LAPD | most confident 50%,1.3331,
+piano,E2 confidence map,LAPD | most confident 75%,2.5185,
+piano,E2 confidence map,LAPD | most confident 90%,3.6411,
+piano,E2 confidence map,LAPD | most confident 100%,7.4535,
+piano,E2 confidence map,"LAPD | corr(confidence, error)",-0.2618,"correlation, not an error"
+piano,E3 sub-plane,LAPD,7.3024,
+piano,E6 fewer planes,LAPD | N = 125,8.4922,125 planes
+piano,E6 fewer planes,LAPD | N = 50,13.1313,50 planes
+piano,E6 fewer planes,LAPD | N = 25,39.5135,25 planes
+piano,E6 coarse-to-fine,LAPD | 25 + 21 planes,29.0625,46 FM values per pixel instead of 250
+piano,runtime,LAPD,110.0924,seconds for the 250 focus maps
+piano,baseline,CONT,14.2842,"auto-switch, no voting"
+piano,paper,CONT,10.7948,auto-switch + voting (paper)
+piano,E1 confidence voting,CONT | z-score,10.5486,
+piano,E1 confidence voting,CONT | z-score^2,10.4570,
+piano,E1 confidence voting,CONT | relative peak,10.5530,
+piano,E2 confidence map,CONT | most confident 10%,1.9160,
+piano,E2 confidence map,CONT | most confident 25%,2.7431,
+piano,E2 confidence map,CONT | most confident 50%,2.8018,
+piano,E2 confidence map,CONT | most confident 75%,4.4166,
+piano,E2 confidence map,CONT | most confident 90%,6.1427,
+piano,E2 confidence map,CONT | most confident 100%,10.7948,
+piano,E2 confidence map,"CONT | corr(confidence, error)",-0.2735,"correlation, not an error"
+piano,E3 sub-plane,CONT,10.6464,
+piano,E6 fewer planes,CONT | N = 125,11.4671,125 planes
+piano,E6 fewer planes,CONT | N = 50,17.0140,50 planes
+piano,E6 fewer planes,CONT | N = 25,44.2113,25 planes
+piano,E6 coarse-to-fine,CONT | 25 + 21 planes,34.2436,46 FM values per pixel instead of 250
+piano,runtime,CONT,37.2331,seconds for the 250 focus maps
+piano,E5 fusion,GLVN + DCTE,1.3298,
+piano,E5 fusion,GLVN + LAPD,7.7944,
+piano,E5 fusion,DCTE + LAPD,0.9171,
+piano,E5 fusion,GLVN + DCTE + LAPD,1.1832,

@@ -1,0 +1,6 @@
+scene,experiment,variant,value,note
+piano,E4 denoising,GLVN | gauss 1.0,32.3075,
+piano,E4 denoising,GLVN | gauss 2.0,45.4474,
+piano,E4 denoising,GLVN | median 3,26.8752,
+piano,E4 denoising,DCTE | gauss 1.0,22.2481,
+piano,E4 denoising,DCTE | median 3,16.1938,

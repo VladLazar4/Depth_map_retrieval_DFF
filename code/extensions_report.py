@@ -204,6 +204,8 @@ def main():
     ax.set_xscale("log")
     ax.set_xticks(ns + [46])
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    from matplotlib.ticker import NullFormatter
+    ax.xaxis.set_minor_formatter(NullFormatter())
     ax.set_xlabel("Focus maps computed per pixel (number of planes)", color=INK)
     ax.set_ylabel("Mean error of an object pixel [planes]", color=INK)
     ax.set_title("E6: accuracy against the number of planes", color=INK, fontsize=11)
@@ -236,7 +238,7 @@ def main():
             a.set_yticks([])
             fig.colorbar(im, ax=a, fraction=0.046)
         fig.suptitle("E2 on the dices scene (DCTE, 13x13, Auto-Switch + voting): low confidence where the error is high",
-                     color=INK)
+                     color=INK, y=1.04)
         fig.tight_layout()
         fig.savefig(OUT / "e2_confidence_map_dices.png", dpi=140, bbox_inches="tight")
         plt.close(fig)

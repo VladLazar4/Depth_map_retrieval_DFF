@@ -233,10 +233,11 @@ def run_scene(sc, s, ops, fusion_ops, log):
         # E6: fewer planes (every k-th plane) and coarse-to-fine
         for k in (2, 5, 10):
             sub = fm16[::k].float()
-            dsub = (sub - sub.mean(0)).abs().argmax(0)
+            n_sub = sub.shape[0]
+            dsub = sub.sub_(sub.mean(0)).abs_().argmax(0)
             del sub
             dv = voting(dsub, s)
-            log("E6 fewer planes", f"{op} | N = {len(sub)}", sc.error(dv.numpy() * k), f"{len(sub)} planes")
+            log("E6 fewer planes", f"{op} | N = {n_sub}", sc.error(dv.numpy() * k), f"{n_sub} planes")
         k = 10
         coarse = fm16[::k].float()
         cmean = coarse.mean(0)
@@ -250,8 +251,10 @@ def run_scene(sc, s, ops, fusion_ops, log):
         log("E6 coarse-to-fine", f"{op} | 25 + 21 planes", sc.error(dfv.numpy()), "46 FM values per pixel instead of 250")
         log("runtime", op, t_fm, "seconds for the 250 focus maps")
 
-        if op in fusion_ops:
-            z_store[op] = dev.div_(std).half()   # z-scored Auto-Switch curve, float16 to keep the memory low
+        if op in fusion_ops:   # z-scored Auto-Switch curve, kept on disk (float16) to keep the memory low
+            z_path = OUT / "maps" / f"_z_{sc.name}_{op}.npy"
+            np.save(z_path, dev.div_(std).half().numpy())
+            z_store[op] = z_path
         del fm, dev, std, d0, d_vote, fm16, local, win, coarse
 
     # E5: operator fusion (sum of z-scored Auto-Switch curves)
@@ -260,13 +263,14 @@ def run_scene(sc, s, ops, fusion_ops, log):
     if len(fusion_ops) > 2:
         combos.append(tuple(fusion_ops))
     for combo in combos:
-        zsum = z_store[combo[0]].float()
+        zsum = torch.from_numpy(np.load(z_store[combo[0]]).astype(np.float32))
         for o in combo[1:]:
-            zsum.add_(z_store[o])
+            zsum.add_(torch.from_numpy(np.load(z_store[o], mmap_mode="r").astype(np.float32)))
         d0 = zsum.argmax(0)
         del zsum
         log("E5 fusion", " + ".join(combo), sc.error(voting(d0, s).numpy()), "")
-    del z_store
+    for path in z_store.values():
+        path.unlink(missing_ok=True)
 
 
 def run_denoise(sc, s, ops, log):

@@ -31,7 +31,11 @@ Depth_map_retrieval_DFF/
 │   ├── focus.py              # 6 focus operators (GLVA, GLVN, CONT, GRAT, LAPD, DCTE) & Auto-Switch selection
 │   ├── main.py               # Main entry point (choose the mode and the dataset)
 │   ├── utils.py              # Paths, PaddedVolume, L1 metric, seeds, data I/O, downsampling
-│   └── voting.py             # Voting Agreement, all-in-focus image and 3D point cloud
+│   ├── voting.py             # Voting Agreement, all-in-focus image and 3D point cloud
+│   ├── analysis.py           # Part 4: comparison with the paper, figures and key numbers (results/analysis/)
+│   ├── extensions.py         # Extensions beyond the paper (results/extensions/)
+│   ├── extensions_report.py  # Tables and figures of the extensions
+│   └── viewer.py             # Interactive viewer: depth maps, error maps and per-pixel focus curves
 ├── data/
 │   ├── README-data.txt       # How to get the two datasets
 │   ├── rook_hologram_data/   # Teacher's rook hologram (not in the repository, see README-data.txt)
@@ -39,7 +43,9 @@ Depth_map_retrieval_DFF/
 │       └── download_bcom.py  # Downloads the paper's 5 scenes from b<>com (cars, dices, piano, table, woods)
 ├── results/
 │   ├── rook/                 # Results on the rook: metrics.csv, tables/, tests/, figures/
-│   └── bcom/                 # Results on b<>com: one folder per scene + metrics.csv and tables/ (average of the 5 scenes)
+│   ├── bcom/                 # Results on b<>com: one folder per scene + metrics.csv and tables/ (average of the 5 scenes)
+│   ├── analysis/             # Comparison with the paper: figures + summary.md
+│   └── extensions/           # Extensions: extensions.csv, summary.md, figures
 ├── algorithm.txt             # Pseudocode of the DFF algorithm
 ├── paper.pdf                 # Original research paper
 ├── report.pdf                # Final project report
@@ -113,6 +119,30 @@ bash run.sh test_focus --data rook
 ```
 Compares classical **Argmax** vs. **Auto-Switch** for every operator and patch size, and saves figures in `results/<dataset>/tests/test_focus/`.
 
+### 5. Compare with the paper (Part 4 analysis)
+```bash
+bash run.sh analysis
+```
+Reads `results/rook/metrics.csv` and `results/bcom/**/metrics.csv` (no dataset, no GPU, a few seconds) and writes to `results/analysis/`:
+* `reproduction_vs_paper.png`: our b<>com Tables 2 and 3 against the paper's, one point per table cell
+* `l1_vs_patch_size.png`, `gains_13x13.png`, `per_scene_13x13.png`, `metric_effect.png`, `runtime_13x13.png`
+* `summary.md`: agreement with the paper, gains of Auto-Switch and voting, best configurations
+
+**Eq. 7 has two possible normalisations.** As printed, it divides the summed error by all `Nx x Ny` pixels, so the background counts as zero error. The paper's numbers match this version (`l1_planes_eq7`, used in `tables/`). The mean error of an object pixel (`l1_planes`, `tables/objects_only/`) is about 7x larger on both datasets, because only ~14% of each image is counted.
+
+### 6. Extensions beyond the paper
+```bash
+bash run.sh download_bcom     # once
+bash run.sh extensions
+```
+On the 5 b<>com scenes, 13x13 patch, GLVN / DCTE / LAPD / CONT: confidence-weighted voting (suggested in the paper's discussion), a per-pixel confidence map, sub-plane depth (parabola fit), denoising before the focus measure, operator fusion, fewer planes and coarse-to-fine search. About 1.5 h on a 2-core CPU, faster on a GPU. Outputs in `results/extensions/` (`summary.md`, `extensions.csv`, figures).
+
+### 7. Interactive viewer
+```bash
+bash run.sh viewer --data bcom/dices      # or --data rook, bcom/cars, ...
+```
+Needs the focal stack written by `test_voting`. Choose an operator, a patch size, argmax or Auto-Switch and voting, then press *Compute depth map* to see the estimate and its error map with the L1 error and the paper's value. Click any pixel to see its focus curve over the 250 planes, with the mean (speckle level), the planes chosen by argmax, Auto-Switch and voting, and the true depth. A slider scrolls through the reconstructions and highlights the pixels in focus.
+
 ---
 
 ## Hardware & Runtime
@@ -122,6 +152,23 @@ Compares classical **Argmax** vs. **Auto-Switch** for every operator and patch s
 * **`bash run.sh test_voting --data rook`**: about **1.5 – 2 hours** on our laptop.
 
 The focal stacks are saved in `results/**/full_run/`, so a second run is faster.
+
+---
+
+## Expected Results (for quick verification)
+
+L1 error in planes, 13x13 patch, Auto-Switch + voting. Eq. 7 = the paper's metric (divided by all pixels); "object" = mean error of an object pixel.
+
+| Dataset | Operator | Eq. 7 (ours) | Eq. 7 (paper, Table 3) | Object pixels (ours) |
+| --- | --- | --- | --- | --- |
+| b<>com, mean of 5 scenes | GLVA | 1.92 | 1.91 | 17.12 |
+| b<>com, mean of 5 scenes | CONT | 1.60 | 1.54 | 16.06 |
+| b<>com, mean of 5 scenes | GLVN | 1.22 | 2.99 | 10.29 |
+| b<>com, mean of 5 scenes | DCTE | 0.34 | 8.84 | 3.34 |
+| Rook | GLVN | 0.35 | - | 2.40 |
+| Rook (best: GLVN, 17x17) | GLVN | 0.34 | - | 2.32 (0.084 mm) |
+
+Full tables: `results/<dataset>/tables/`; comparison with the paper: `results/analysis/summary.md`.
 
 ---
 
