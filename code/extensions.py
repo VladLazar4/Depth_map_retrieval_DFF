@@ -40,7 +40,7 @@ import matplotlib.pyplot as plt
 
 from evaluate import paper_z_planes, load_or_build_volume, to_gray_scale, low_variation_mask
 from focus import FOCUS_OPERATORS
-from utils import RESULTS_DIR, DATA_DIR, apply_zero_padding, load_hologram_config, load_hologram_data, set_seed
+from utils import RESULTS_DIR, DATA_DIR, apply_zero_padding, downsample_depth, load_hologram_config, load_hologram_data, set_seed
 from voting import voting_agreement
 
 SCENES = ["cars", "dices", "piano", "table", "woods"]
@@ -55,15 +55,19 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 class Scene:
     def __init__(self, name, num_planes=250):
         self.name = name
-        data_dir = DATA_DIR / "bcom" / name
+        if name == "rook":   # teacher's hologram, 4096 x 4096, shrunk 4x like in test_voting
+            data_dir, ds, cache = (DATA_DIR / "rook_hologram_data", 4,
+                                   RESULTS_DIR / "rook" / "full_run" / "focal_stack_ds4.npy")
+        else:                # b<>com scene, already 1024 x 1024
+            data_dir, ds, cache = (DATA_DIR / "bcom" / name, 1,
+                                   RESULTS_DIR / "bcom" / name / "full_run" / "focal_stack_ds1.npy")
         config = load_hologram_config(data_dir / "metadata.json")
         holo, depth = load_hologram_data(config, data_dir, DEVICE)
         z_min, z_max = config.object_depth_range_m
         self.z_planes = paper_z_planes(z_min, z_max, num_planes)
         self.z_mm = self.z_planes.numpy() * 1000.0
-        self.gt_mm = depth.cpu().numpy()
-        cache = RESULTS_DIR / "bcom" / name / "full_run" / "focal_stack_ds1.npy"
-        vol = load_or_build_volume(config, holo, self.z_planes, 1, cache, DEVICE)
+        self.gt_mm = downsample_depth(depth.cpu().numpy(), ds)
+        vol = load_or_build_volume(config, holo, self.z_planes, ds, cache, DEVICE)
         self.volume = to_gray_scale(vol)                       # (N, H, W) float32, 0..255
         self.mask = low_variation_mask(self.volume) & ~np.isnan(self.gt_mm)   # counted pixels
         dz = (self.z_mm[-1] - self.z_mm[0]) / (len(self.z_mm) - 1)
