@@ -1,0 +1,462 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../results/}}
+
+\newcommand{\bcom}{b\textless{}\textgreater{}com}
+\newcommand{\um}{\,$\mu$m}
+\renewcommand{\abstractname}{Summary}
+\newcommand{\cell}[2]{#1\,/\,#2}
+
+\setlength{\emergencystretch}{1.5em}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\begin{document}
+
+\title{Automatic Depth Map Retrieval from Digital Holograms Using a Depth-from-Focus Approach: a Reproduction Study}
+
+\author{
+\IEEEauthorblockN{Vlad Lazar \qquad Kawtar Bidoukhach \qquad Khadija Gaizi}
+\IEEEauthorblockA{Computer Vision, Vrije Universiteit Brussel, 2026--27 \\
+Code: \url{https://github.com/VladLazar4/Depth_map_retrieval_DFF}}
+}
+
+\maketitle
+
+\begin{abstract}
+We reproduce the depth-from-focus method of Madali et al.~\cite{madali2023}, which recovers a depth map from a computer-generated hologram. The hologram is refocused at 250 distances; a focus operator scores the neighbourhood of every pixel in each plane, Auto-Switch picks the plane where this score departs most from its mean, and neighbouring pixels vote on the final depth. We test six operators and five patch sizes on the paper's five \bcom{} scenes and on a rook hologram from the course. On the paper's scenes we reproduce its Table~3: at $13\times13$ with voting, GLVA gives 1.92 planes (paper 1.91) and CONT 1.60 (paper 1.54), and both contributions hold. These values match only when Eq.~(7) divides by all pixels, background included; per object pixel the error is about seven times larger. On the rook, the method works once the reconstructions are brought to the paper's resolution (GLVN: 2.32 planes, 0.084\,mm), but three of six operators fail. Beyond the paper, confidence-weighted voting wins all 20 cases on the paper's scenes but not on the rook, sub-plane depth helps on all six holograms, and the vote share gives a reliable confidence map. Removing speckle makes results much worse.
+\end{abstract}
+
+\begin{IEEEkeywords}
+digital holography, depth from focus, focus measures, speckle, reproducibility
+\end{IEEEkeywords}
+
+\noindent\textbf{Reproduced article.} N.~Madali, A.~Gilles, P.~Gioia and L.~Morin, ``Automatic depth map retrieval from digital holograms using a depth-from-focus approach,'' \emph{Applied Optics}, 62(10), D77--D89, 2023~\cite{madali2023}.
+
+% =====================================================================
+\section{Implementation}
+
+The pipeline follows Algorithm~1 of~\cite{madali2023} in four parts, written in Python with PyTorch so that every step runs on a GPU when one is present.
+
+\subsection{Data acquisition}
+
+Table~\ref{tab:data} lists the two datasets. The command \texttt{bash run.sh download\_bcom} fetches only the files of one frame per scene (about 47\,MB each) out of the 13\,GB archives of the public \bcom{} repository~\cite{bcomdata}, using HTTP range requests. The paper used 100 holograms per scene with a 6\um{} pitch; one frame per scene is the closest public equivalent.
+
+\begin{table}[t]
+\centering
+\caption{Datasets}
+\label{tab:data}
+\footnotesize
+\begin{tabular}{@{}L{0.2\columnwidth}L{0.36\columnwidth}L{0.36\columnwidth}@{}}
+\toprule
+ & Rook & \bcom{} (5 scenes) \\
+\midrule
+Source & CGH given with the project & Public dataset~\cite{bcomdata}: cars, dices, piano, table, woods \\
+Size used & $4096^2$, reconstructions shrunk to $1024^2$ & Frame 1, green channel, centre crop $1024^2$ \\
+Optics & $\lambda=520$\,nm, pitch 3.72\um{} & $\lambda=532$\,nm, pitch 6.4\um{} \\
+Depth range & 114.96--124.06\,mm & 0.049--12.3\,mm (as in~\cite{madali2023}) \\
+Ground truth & Depth in mm, NaN = background & Depth map of the frame \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Preprocessing}
+
+\textbf{Gray-scale conversion.} The whole focal stack is mapped to integers 0--255 before any focus measure, as in Sec.~4A of~\cite{madali2023}. One scaling for the whole stack keeps the brightness differences between planes.
+
+\textbf{Rook down-sampling.} Each rook reconstruction is averaged over $4\times4$ blocks ($4096\to1024$ pixels), so that an $s\times s$ patch covers the same share of the object as in the paper. Our first full-resolution run, with an earlier whole-image CONT, gave 37.85 planes of error ($13\times13$, no voting).
+
+\textbf{Foreground mask.} Pixels are counted only if the ground truth has a depth and their brightness varies over the focal stack. The variation threshold is found with Otsu's method~\cite{otsu1979}, following the paper's removal of ``pixels with low intensity variation''.
+
+\textbf{\bcom{} specifics.} Pixels that receive no light are set to NaN. The sign of the propagation is checked with a quick depth-from-focus test; the table scene is stored with the opposite sign and is conjugated.
+
+\subsection{Algorithm}
+
+\textbf{Part 1: numerical reconstruction.} The hologram $H$ is propagated to each distance
+\begin{equation}
+z_i = z_{\min} + \frac{i}{N}\,(z_{\max}-z_{\min}),\qquad i=1,\dots,N,
+\end{equation}
+with the angular spectrum method:
+\begin{equation}
+U_i = \mathcal{F}^{-1}\!\left\{\mathcal{F}\{H\}\, e^{\,i 2\pi z_i \sqrt{\lambda^{-2}-f_x^2-f_y^2}}\, B_{z_i}(f_x,f_y)\right\},
+\end{equation}
+where evanescent frequencies are removed and $B_z$ is the band limit of Matsushima and Shimobaba~\cite{matsushima2009}. The amplitudes $I_i=|U_i|$, $N=250$, form the focal stack (code: \texttt{asm\_propagator.py}).
+
+\textbf{Part 2: focus measure and Auto-Switch.} In \texttt{focus.py}, each plane is zero-padded by $s/2$ and a focus operator $\mathrm{FM}_i(p)$ is evaluated on the $s\times s$ patch around every pixel $p$, with sliding-window sums instead of explicit loops. Six operators follow Pertuz's reference implementation~\cite{pertuz2013}: GLVA, GLVN, CONT, GRAT, LAPD and DCTE. The plane is chosen by argmax, $d(p)=\arg\max_i \mathrm{FM}_i(p)$, or by Auto-Switch:
+\begin{equation}
+d(p)=\arg\max_i \left|\mathrm{FM}_i(p)-\overline{\mathrm{FM}}(p)\right|,
+\label{eq:autoswitch}
+\end{equation}
+where $\overline{\mathrm{FM}}(p)$ is the mean over the $N$ planes. A textured patch \emph{peaks} in focus, a smooth one \emph{dips}; the absolute value catches both.
+
+\textbf{Part 3: voting agreement.} In \texttt{voting.py}, every patch votes for its plane at all the pixels it covers:
+\begin{equation}
+V_i(p)=\sum_{q\in W_s(p)} w_q\,[\,d(q)=i\,],\qquad \hat D(p)=\arg\max_i V_i(p),
+\label{eq:voting}
+\end{equation}
+with $w_q=1$ in the paper. $V_i$ is a box filter of the mask $[d=i]$, so one filter per plane replaces the four nested loops of Algorithm~1. The all-in-focus image takes each pixel from plane $\hat D(p)$, and the depth map is back-projected to a 3D point cloud.
+
+\textbf{Part 4: evaluation.} In \texttt{evaluate.py} and \texttt{analysis.py}, with $\Omega$ the counted pixels and $D$ the ground truth in planes, Eq.~(7) of~\cite{madali2023} reads
+\begin{equation}
+E_7=\frac{1}{N_xN_y}\sum_{p\in\Omega}\left|\hat D(p)-D(p)\right|,\qquad
+E_{\mathrm{obj}}=\frac{N_xN_y}{|\Omega|}\,E_7 .
+\label{eq:l1}
+\end{equation}
+$E_7$ divides by all pixels, background included; $E_{\mathrm{obj}}$ is the mean error of an object pixel. Both are computed for 6 operators $\times$ 5 patch sizes $\times$ 2 selection rules $\times$ with/without voting (120 configurations per hologram).
+
+\subsection{Differences from the paper}
+
+\begin{itemize}
+\item \textbf{Band-limited propagation.} Our ASM adds the anti-aliasing band limit of~\cite{matsushima2009}, which the paper does not mention.
+\item \textbf{6 of the 21 operators.} The three best of the paper (CONT, GLVA, GLVN) and one from each other family (GRAT, LAPD, DCTE).
+\item \textbf{Data.} One frame per \bcom{} scene instead of 100 holograms, and a second, deeper scene (the rook) that needs down-sampling.
+\item \textbf{Two normalisations of Eq.~(7).} We report $E_7$, which the paper's numbers match, and $E_{\mathrm{obj}}$ (Section~\ref{sec:metric}).
+\end{itemize}
+
+% =====================================================================
+\section{Results}
+
+On the paper's own scenes, measured with Eq.~(7) as printed, we reproduce the paper's Table~3: at $13\times13$ with voting, GLVA gives 1.92 planes (paper 1.91) and CONT 1.60 (paper 1.54). All errors are in planes; one plane is 0.049\,mm for \bcom{} and 0.036\,mm for the rook.
+
+\subsection{Quantitative results}
+
+Tables~\ref{tab:t2}--\ref{tab:rook} give $E_7$ as \emph{argmax\,/\,Auto-Switch}, the format of the paper's Tables~2 and~3. The rook's Table~2 and every per-scene table are in \texttt{results/<dataset>/tables/}.
+
+\begin{table*}[t]
+\centering
+\caption{\bcom{}, without voting: $E_7$ in planes, argmax\,/\,Auto-Switch, mean of the five scenes (paper's Table~2 setting)}
+\label{tab:t2}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Operator & $5\times5$ & $9\times9$ & $13\times13$ & $17\times17$ & $21\times21$ \\
+\midrule
+GLVA & \cell{9.36}{3.59} & \cell{8.90}{2.90} & \cell{8.49}{2.83} & \cell{8.07}{2.90} & \cell{7.63}{3.07} \\
+GLVN & \cell{9.24}{6.15} & \cell{8.31}{2.47} & \cell{7.50}{1.75} & \cell{6.80}{1.49} & \cell{6.15}{1.40} \\
+CONT & \cell{9.49}{5.51} & \cell{9.44}{2.52} & \cell{9.59}{2.07} & \cell{9.80}{1.95} & \cell{10.04}{1.94} \\
+GRAT & \cell{9.47}{6.45} & \cell{9.39}{2.71} & \cell{9.51}{2.21} & \cell{9.69}{2.11} & \cell{9.87}{2.11} \\
+LAPD & \cell{9.35}{3.35} & \cell{9.29}{1.91} & \cell{9.41}{1.65} & \cell{9.62}{1.61} & \cell{9.83}{1.63} \\
+DCTE & \cell{9.34}{5.91} & \cell{8.32}{1.15} & \cell{7.35}{0.63} & \cell{6.56}{0.51} & \cell{5.86}{0.47} \\
+\bottomrule
+\end{tabular}
+
+\vspace{4mm}
+\caption{\bcom{}, with voting: $E_7$ in planes, argmax\,/\,Auto-Switch (paper's Table~3 setting); last column: values reported in~\cite{madali2023}}
+\label{tab:t3}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Operator & $5\times5$ & $9\times9$ & $13\times13$ & $17\times17$ & $21\times21$ & Paper $13\times13$ \\
+\midrule
+GLVA & \cell{9.65}{2.80} & \cell{9.01}{1.98} & \cell{8.52}{1.92} & \cell{8.00}{2.07} & \cell{7.46}{2.36} & \cell{8.78}{1.91} \\
+GLVN & \cell{9.44}{4.62} & \cell{8.26}{1.73} & \cell{7.30}{1.22} & \cell{6.46}{1.06} & \cell{5.68}{1.01} & \cell{7.51}{2.99} \\
+CONT & \cell{9.84}{4.01} & \cell{9.52}{1.91} & \cell{9.71}{1.60} & \cell{9.99}{1.58} & \cell{10.36}{1.60} & \cell{9.39}{1.54} \\
+GRAT & \cell{9.83}{4.73} & \cell{9.44}{2.05} & \cell{9.56}{1.71} & \cell{9.83}{1.70} & \cell{10.06}{1.75} & \cell{9.35}{3.13} \\
+LAPD & \cell{9.68}{2.54} & \cell{9.38}{1.48} & \cell{9.53}{1.28} & \cell{9.79}{1.30} & \cell{10.09}{1.34} & \cell{9.11}{3.00} \\
+DCTE & \cell{9.55}{3.41} & \cell{7.83}{0.53} & \cell{6.54}{0.34} & \cell{5.60}{0.35} & \cell{4.84}{0.38} & \cell{8.95}{8.84} \\
+\bottomrule
+\end{tabular}
+
+\vspace{4mm}
+\caption{Rook, with voting: $E_7$ in planes, argmax\,/\,Auto-Switch}
+\label{tab:rook}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Operator & $5\times5$ & $9\times9$ & $13\times13$ & $17\times17$ & $21\times21$ \\
+\midrule
+GLVA & \cell{3.90}{2.63} & \cell{1.28}{0.92} & \cell{0.56}{0.50} & \cell{0.40}{0.51} & \cell{0.41}{0.68} \\
+GLVN & \cell{3.16}{3.14} & \cell{1.04}{0.80} & \cell{0.45}{0.35} & \cell{0.34}{0.34} & \cell{0.38}{0.40} \\
+CONT & \cell{9.88}{5.83} & \cell{9.72}{7.93} & \cell{10.03}{10.38} & \cell{10.06}{11.91} & \cell{10.38}{11.70} \\
+GRAT & \cell{9.84}{5.38} & \cell{10.00}{6.89} & \cell{10.48}{9.50} & \cell{10.75}{11.46} & \cell{11.12}{11.94} \\
+LAPD & \cell{9.21}{7.50} & \cell{9.65}{7.35} & \cell{10.71}{8.19} & \cell{11.40}{7.89} & \cell{12.01}{7.10} \\
+DCTE & \cell{4.37}{4.33} & \cell{1.82}{1.53} & \cell{0.63}{0.48} & \cell{0.38}{0.38} & \cell{0.39}{0.39} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Agreement with the paper}
+
+\begin{itemize}
+\item \textbf{Argmax column.} For the five operators other than DCTE, our argmax values at $13\times13$ with voting are within 0.4 planes of the paper's.
+\item \textbf{Auto-Switch column.} GLVA and CONT match to 0.06 planes. GLVN, GRAT and LAPD are better than the paper (1.22--1.71 against 2.99--3.13).
+\item \textbf{DCTE} is the exception: Auto-Switch barely helps it in the paper ($8.95\to8.84$), while ours drops to 0.34 and is the best operator.
+\item \textbf{Small patches.} At $5\times5$ with argmax the paper reports 12.8--33.7 planes and we report about 9--10. Our values cannot go much higher: only about 14\% of each image is counted, so even a random depth gives roughly 10 planes after dividing by all pixels.
+\end{itemize}
+Over all 60 cells of each table, the median gap to the paper is 2.2 planes (Table~2) and 1.8 planes (Table~3); Fig.~\ref{fig:repro} shows every cell.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{analysis/reproduction_vs_paper.png}
+\caption{Our \bcom{} Tables~2 and~3 against the paper, one point per cell (filled: Auto-Switch, hollow: argmax). Points on the dashed line match the paper.}
+\label{fig:repro}
+\end{figure*}
+
+\subsection{Patch size and operators}
+
+Per object pixel, the error first drops quickly with the patch size and then flattens (Fig.~\ref{fig:patch}). On \bcom{}, CONT, GRAT, LAPD and DCTE are best at $13\times13$, the optimum the paper reports; GLVN keeps improving up to $21\times21$. On the rook, GLVN, GLVA and DCTE reach 2.3--3.4 planes from $13\times13$ on, while CONT, GRAT and LAPD stay above 35 planes at every size.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{analysis/l1_vs_patch_size.png}
+\caption{$E_{\mathrm{obj}}$ against the patch size (solid: Auto-Switch + voting, dotted: argmax + voting).}
+\label{fig:patch}
+\end{figure*}
+
+\subsection{What Auto-Switch and voting each bring}
+
+On \bcom{} at $13\times13$, Auto-Switch removes 59--88\% of the argmax error and voting a further 20--40\% (Fig.~\ref{fig:gains}): both claims of the paper hold on its own scenes. On the rook, Auto-Switch helps little ($-21\%$ to $+22\%$) while voting removes 51--63\% for GLVA, GLVN and DCTE.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{analysis/gains_13x13.png}
+\caption{Error reduction at $13\times13$ from Auto-Switch (against argmax, no voting) and from voting (on top of Auto-Switch), object pixels.}
+\label{fig:gains}
+\end{figure*}
+
+\subsection{Results per scene}
+
+Table~\ref{tab:scene} gives $E_{\mathrm{obj}}$ per hologram. DCTE is the best operator on all five \bcom{} scenes; the table scene is the hardest for every operator and woods the easiest.
+
+\begin{table}[t]
+\centering
+\caption{$E_{\mathrm{obj}}$ (planes) per hologram, $13\times13$, Auto-Switch + voting}
+\label{tab:scene}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Scene & GLVA & GLVN & CONT & GRAT & LAPD & DCTE \\
+\midrule
+cars  & 24.1 & 14.6 & 16.0 & 16.5 & 11.6 & 3.9 \\
+dices & 6.0 & 3.5 & 8.2 & 9.0 & 7.7 & 2.2 \\
+piano & 14.3 & 10.9 & 10.8 & 11.6 & 7.4 & 1.1 \\
+table & 34.7 & 18.9 & 41.4 & 45.4 & 39.4 & 7.6 \\
+woods & 6.5 & 3.7 & 3.9 & 4.0 & 3.1 & 1.9 \\
+rook  & 3.4 & 2.4 & 70.9 & 64.9 & 55.9 & 3.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Qualitative results and failure cases}
+
+The best rook result with the paper's method is GLVN with a $17\times17$ patch: 2.32 planes (0.084\,mm) per object pixel, down from 2.83 before voting (Fig.~\ref{fig:rook}). Voting removes the isolated wrong pixels on the base of the rook and keeps the edges of the crenellations. Fig.~\ref{fig:cloud} shows the resulting point cloud. The clearest failure is CONT on the rook (Fig.~\ref{fig:fail}): its error grows with the patch size, the opposite of \bcom{}, and voting cannot repair it because most initial estimates are already wrong.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{rook/figures/best_depth_map_GLVN_s17.png}
+\caption{Rook, GLVN $17\times17$, Auto-Switch: ground truth, before voting, after voting, all-in-focus image.}
+\label{fig:rook}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{rook/figures/point_cloud_GLVN_s17.png}
+\caption{3D point cloud of the rook (right) from the estimated depth map and the all-in-focus image, next to the ground truth (left).}
+\label{fig:cloud}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{rook/tests/test_voting/test_voting_CONT_s13.png}
+\caption{Failure case: rook, CONT $13\times13$, Auto-Switch, before and after voting.}
+\label{fig:fail}
+\end{figure*}
+
+\subsection{Runtime}
+
+On an RTX~3050 laptop GPU (6\,GB), the full rook reconstruction at $4096\times4096$ takes 214\,s. The complete \bcom{} evaluation (5 scenes $\times$ 120 configurations) takes about 6.5\,h and the rook's 1.5--2\,h. DCTE is by far the slowest operator, about 500\,s per configuration against 35--50\,s for GLVA and GLVN.
+
+% =====================================================================
+\section{Extensions beyond the paper}
+
+Each experiment changes one step of the paper's method (Auto-Switch + voting, $13\times13$, $N=250$) and reports $E_{\mathrm{obj}}$, averaged over the five \bcom{} scenes, with the rook reported separately (\texttt{code/extensions.py}, \texttt{bash run.sh extensions}).
+
+\subsection{Confidence-weighted voting}
+
+The paper suggests that a vote could carry a confidence value (Sec.~4B of~\cite{madali2023}). We set the weight of pixel $q$ in Eq.~\eqref{eq:voting} from how far its chosen plane stands out of its focus curve:
+\begin{equation}
+w_q = \zeta_q^2,\qquad \zeta_q=\frac{\left|\mathrm{FM}_{d(q)}(q)-\overline{\mathrm{FM}}(q)\right|}{\sigma_{\mathrm{FM}}(q)},
+\end{equation}
+with $\sigma_{\mathrm{FM}}$ the standard deviation over the planes. A clear peak or dip gives a strong vote; a flat, speckle-only curve gives a weak one. Table~\ref{tab:e1} compares three weightings. The weight $\zeta^2$ is best on average and improves every \bcom{} scene with every operator (20 of 20 cases); the largest gains are on the hardest scenes, cars and table (up to 1.9 planes for CONT on table).
+
+\begin{table}[t]
+\centering
+\caption{Confidence-weighted voting and sub-plane depth, $E_{\mathrm{obj}}$ in planes, mean of the five \bcom{} scenes}
+\label{tab:e1}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Op. & Paper & $w=\zeta$ & $w=\zeta^2$ & $w$: peak/mean & Sub-plane \\
+\midrule
+DCTE & 3.33 & 3.16 & \textbf{3.07} & 3.14 & 3.20 \\
+GLVN & 10.31 & 9.94 & \textbf{9.71} & 9.80 & 10.20 \\
+LAPD & 13.84 & 13.48 & \textbf{13.24} & 13.46 & 13.71 \\
+CONT & 16.08 & 15.59 & \textbf{15.29} & 15.57 & 15.94 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{On the rook} (same settings), confidence weighting transfers less well. It helps DCTE ($3.27\to3.15$, $-4\%$) but makes GLVN slightly worse ($2.42\to2.47$--$2.53$); CONT and LAPD fail with or without it (56--72 planes).
+
+\subsection{A confidence map for every depth map}
+
+The share of the votes won by the chosen plane,
+\begin{equation}
+c(p)=\frac{V_{\hat D(p)}(p)}{\sum_i V_i(p)}\in[0,1],
+\end{equation}
+tells how much the neighbourhood agrees. Sorting the pixels by $c$ separates reliable from unreliable depths (Fig.~\ref{fig:coverage}): the most confident half has an error of 1.27 planes with DCTE, against 3.33 for all pixels, and the most confident 10\% stay below 0.9 planes for every operator. The map costs nothing extra and can drop unreliable points from the point cloud (Fig.~\ref{fig:confmap}: low confidence along the edges of the dice, where the errors are).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{extensions/e2_confidence_coverage.png}
+\caption{$E_{\mathrm{obj}}$ of the most confident X\% of the object pixels, mean of the five \bcom{} scenes.}
+\label{fig:coverage}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{extensions/e2_confidence_map_dices.png}
+\caption{Dices scene, DCTE: estimated depth, confidence map $c(p)$ and absolute error.}
+\label{fig:confmap}
+\end{figure*}
+
+\subsection{Sub-plane depth}
+
+The paper's depth can only take the 250 reconstruction distances. With $a,b,c$ the Auto-Switch values at planes $k-1,k,k+1$ around the voted plane $k$, we take the vertex of the parabola through them,
+\begin{equation}
+\hat D_{\mathrm{sub}} = k + \frac{a-c}{2\,(a-2b+c)},\quad \text{clipped to } \pm\tfrac12 .
+\end{equation}
+This lowers the error on all 20 \bcom{} scene-operator cases (1--4\%, Table~\ref{tab:e1}) and on the rook, where GLVN goes from 2.42 to 2.30 planes (0.084\,mm), the best rook result of this study; it is the only change that helps on all six holograms. The gain is small because most of the error comes from pixels that are many planes off, not from rounding to a plane.
+
+\subsection{Combining operators}
+
+Adding the standardised Auto-Switch curves of two or three operators and picking the plane of the largest sum gives 3.25 planes for DCTE + LAPD against 3.33 for DCTE alone (better on 3 of 5 scenes). Adding GLVN to DCTE makes it worse (3.96): a weaker operator dilutes the best one.
+
+\subsection{Fewer planes and coarse-to-fine search}
+
+Halving the number of planes to 125 changes the error by $+0.5\%$ (GLVN) to $+5\%$ (CONT) for half the computation (Fig.~\ref{fig:planes}), so $N=250$ is close to the point where more planes stop helping. With 50 planes the error grows by 15--47\%, and with 25 it doubles to quadruples. A two-step search (25 coarse planes, then 21 fine planes around the coarse depth) does worse than 50 evenly spaced planes for every operator: pixels put in the wrong region by the coarse step cannot be recovered.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{extensions/e6_planes.png}
+\caption{$E_{\mathrm{obj}}$ against the number of planes; stars: coarse-to-fine search (46 focus values per pixel).}
+\label{fig:planes}
+\end{figure}
+
+\subsection{Removing speckle before the focus measure}
+
+Filtering each reconstruction before the focus measure makes every result worse, in all 25 cases (5 scenes $\times$ 5 filter settings, Table~\ref{tab:denoise}): the error grows 2--3 times for GLVN and 6 times for DCTE. This is the paper's own idea seen from the other side: Auto-Switch finds the plane where the speckle disappears, and smoothing the speckle away removes the very difference it measures. In this method, speckle is the signal, not the noise.
+
+\begin{table}[t]
+\centering
+\caption{Denoising before the focus measure, $E_{\mathrm{obj}}$ (planes)}
+\label{tab:denoise}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Op. & No filter & Gauss $\sigma{=}1$ & Gauss $\sigma{=}2$ & Median $3{\times}3$ \\
+\midrule
+DCTE & 3.33 & 21.71 & -- & 18.81 \\
+GLVN & 10.31 & 22.87 & 33.25 & 22.37 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{An interactive viewer of the method}
+
+\texttt{bash run.sh viewer --data bcom/dices} opens a window where any setting can be computed and compared with the paper's value, and any pixel can be clicked to see its focus curve over the 250 planes. Fig.~\ref{fig:viewer} shows why Auto-Switch is needed: on a smooth face of a die, the DCTE curve has a sharp dip at plane 94, the true depth (94.3), while its highest value is at plane 136. Argmax picks 136; Auto-Switch picks the dip.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/viewer_bcom_dices.png}
+\caption{Viewer, dices scene, DCTE $13\times13$ with Auto-Switch and voting. Top: ground truth, estimate, error. Bottom: one reconstruction plane, and the focus curve of the clicked pixel (red cross) with the planes chosen by argmax and Auto-Switch and the true depth.}
+\label{fig:viewer}
+\end{figure*}
+
+% =====================================================================
+\section{Discussion}
+
+The paper's method reproduces on its own scenes, but its headline numbers depend on how Eq.~(7) is normalised, and its patch sizes do not transfer to a hologram with a different resolution.
+
+\subsection{What reproduces}
+
+Both contributions hold on the \bcom{} scenes: Auto-Switch removes most of the argmax error and voting reduces it further. The best patch size is $13\times13$ for four of our six operators, as the paper concludes, and our Table~3 values for GLVA and CONT are within 0.06 planes of the paper's.
+
+\subsection{Eq.~(7) counts the background as perfect}
+\label{sec:metric}
+
+Eq.~(7) divides the error summed over the object pixels by all $N_xN_y$ pixels, although the paper also removes the background because it ``should not be evaluated''. Only about 14\% of each \bcom{} image is counted, so $E_7$ is about 7 times smaller than $E_{\mathrm{obj}}$. Our numbers match the paper's only with the all-pixel division, which suggests the paper used it. Per object pixel, the paper's best result (CONT, 1.54) corresponds to about 16 planes in our runs; our best (DCTE, $13\times13$) gives 3.34 planes, or 0.16\,mm. We recommend $E_{\mathrm{obj}}$, which does not change when the background grows or shrinks.
+
+\subsection{Reasons for the differences with the paper}
+
+\begin{itemize}
+\item \textbf{Different holograms.} One frame per scene, the green channel only and a $1024\times1024$ crop, with a 6.4\um{} pitch instead of 6\um. The share of counted pixels, which scales every $E_7$ value, also differs.
+\item \textbf{Operator definitions.} The paper does not define its operators and cites~\cite{pertuz2013}; we follow Pertuz's reference code. DCTE is where this matters most: Auto-Switch barely helps it in the paper ($8.95\to8.84$), while in ours it becomes the best operator (0.34). A different DCT block size or normalisation would explain a gap of that size.
+\item \textbf{Ceiling of Eq.~(7).} With 14\% of pixels counted, a random depth gives about 10 planes, so our values for small patches cannot reach the paper's 13--34.
+\end{itemize}
+
+\subsection{The rook: resolution decides the patch size}
+
+The patch size is set in pixels, but what matters is the part of the object it covers. At $4096\times4096$ a $13\times13$ patch covers 16 times less of the rook than the paper's patch covers of its scenes, and often falls inside one flat square of the checkerboard texture. Our first full-resolution run gave 37.85 planes (an earlier whole-image CONT, $13\times13$, no voting); after averaging the reconstructions over $4\times4$ pixels, GLVA, GLVN and DCTE reach 2.3--3.4 planes per object pixel. The operator code also changed between the two runs, so this is not a controlled test of the down-sampling alone.
+
+CONT, GRAT and LAPD still fail on the rook (55--71 planes). All three measure local differences between neighbouring pixels. Our hypothesis is that the $4\times4$ averaging also smooths the speckle, about one pixel wide at full resolution, so out-of-focus planes no longer differ from in-focus ones for these operators. The denoising experiment supports it: on \bcom{}, removing the speckle with a $3\times3$ filter multiplies the error of both operators we tested by 2 to 6. A direct test would need the full-resolution stack with patches four times larger, about 16 times the memory and runtime of our runs.
+
+\subsection{Weak points of the paper}
+
+\begin{itemize}
+\item \textbf{Normalisation and unit of Eq.~(7).} The unit (planes) is never stated, and dividing by all pixels makes the results depend on the background size.
+\item \textbf{Inconsistent optimum.} Section~4B names CONT with a $9\times9$ patch as the most accurate, while the conclusion gives $13\times13$.
+\item \textbf{Missing details.} The operators, the wavelength and the foreground threshold are not given, and no runtimes are reported although the paper warns that some operators are slow.
+\end{itemize}
+
+\subsection{Limitations of our study}
+
+We evaluated one frame per \bcom{} scene and one rook hologram, with 6 of the 21 operators. We report one run per configuration: the method has no random step, so repeated runs give the same numbers.
+
+% =====================================================================
+\section{Reproducibility checklist}
+
+\begin{table}[h]
+\centering
+\footnotesize
+\begin{tabular}{@{}L{0.24\columnwidth}L{0.7\columnwidth}@{}}
+\toprule
+Item & Status \\
+\midrule
+Code & \texttt{code/}, documented in \texttt{README.md}; pseudocode in \texttt{algorithm.txt} \\
+Data & \bcom{}: \texttt{bash run.sh download\_bcom}. Rook: given with the project, in \texttt{data/rook\_hologram\_data/} (\texttt{data/README-data.txt}) \\
+Environment & \texttt{requirements.txt} (torch, numpy, opencv-python, matplotlib, h5py), Python 3.10--3.12; \texttt{run.sh} creates a virtual environment and installs CUDA PyTorch when an NVIDIA GPU is found \\
+Run & \texttt{bash run.sh} (full pipeline); \texttt{test\_voting --data bcom|rook} (Tables~2--3), \texttt{analysis}, \texttt{extensions}, \texttt{viewer}. All paths relative to the project root \\
+Random seeds & 42 for Python, NumPy and PyTorch, set by \texttt{set\_seed(42)} in \texttt{code/utils.py}; the method has no random step \\
+Expected outputs & \bcom{}, $13\times13$, Auto-Switch + voting, $E_7$: GLVA 1.92, CONT 1.60, DCTE 0.34 planes. Rook best: GLVN $17\times17$, $E_{\mathrm{obj}}=2.32$ planes (0.084\,mm) \\
+Hardware & NVIDIA RTX~3050 Laptop GPU, 6\,GB, for Tables~2--3; the extensions also ran on a 2-core CPU without GPU \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Team contributions}
+
+\textbf{Vlad Lazar} --- Part~1: band-limited angular spectrum reconstruction and its verification video. Part~2: GLVA, GLVN, CONT and the Auto-Switch selection.
+
+\textbf{Kawtar Bidoukhach} --- Part~3: voting, all-in-focus image and point cloud. GRAT, LAPD and DCTE. \bcom{} download and conversion, rook down-sampling, gray-scale conversion, foreground mask, Eq.~(3) and Eq.~(7), full runs of Tables~2 and~3.
+
+\textbf{Khadija Gaizi} --- Part~4: comparison with the paper and figures (\texttt{analysis.py}), the Eq.~(7) normalisation analysis, independent check of the voting code (0 differences on 200 random cases), the extensions of Section~III on \bcom{} and the rook (\texttt{extensions.py}), the interactive viewer (\texttt{viewer.py}), and this report.
+
+\begin{thebibliography}{5}
+\bibitem{madali2023} N.~Madali, A.~Gilles, P.~Gioia and L.~Morin, ``Automatic depth map retrieval from digital holograms using a depth-from-focus approach,'' \emph{Applied Optics}, vol.~62, no.~10, pp.~D77--D89, 2023, doi:10.1364/AO.478634.
+\bibitem{bcomdata} IRT \bcom{}, ``Holographic video dataset,'' \url{https://hologram-repository.labs.b-com.com/#/holographic-videos}.
+\bibitem{matsushima2009} K.~Matsushima and T.~Shimobaba, ``Band-limited angular spectrum method for numerical simulation of free-space propagation in far and near fields,'' \emph{Optics Express}, vol.~17, no.~22, pp.~19662--19673, 2009.
+\bibitem{pertuz2013} S.~Pertuz, D.~Puig and M.~A.~Garcia, ``Analysis of focus measure operators for shape-from-focus,'' \emph{Pattern Recognition}, vol.~46, no.~5, pp.~1415--1432, 2013.
+\bibitem{otsu1979} N.~Otsu, ``A threshold selection method from gray-level histograms,'' \emph{IEEE Trans. Systems, Man, and Cybernetics}, vol.~9, no.~1, pp.~62--66, 1979.
+\end{thebibliography}
+
+\end{document}
