@@ -1,0 +1,6 @@
+scene,experiment,variant,value,note
+dices,E4 denoising,GLVN | gauss 1.0,7.9664,
+dices,E4 denoising,GLVN | gauss 2.0,34.0625,
+dices,E4 denoising,GLVN | median 3,7.8400,
+dices,E4 denoising,DCTE | gauss 1.0,7.6625,
+dices,E4 denoising,DCTE | median 3,5.8842,

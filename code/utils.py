@@ -163,3 +163,29 @@ class PaddedVolume:
 
     def __getitem__(self, idx: int) -> torch.Tensor:
         return apply_zero_padding(self.volume[idx], self.patch_size)
+
+
+# ==============================================================================
+# Make the images smaller (4096 x 4096 -> 1024 x 1024, like in the paper)
+# ==============================================================================
+
+def downsample_amplitude(amplitude: torch.Tensor, factor: int) -> torch.Tensor:
+    """Shrink a 2D amplitude image by averaging blocks of factor x factor pixels."""
+    if factor <= 1:
+        return amplitude
+    x = amplitude.unsqueeze(0).unsqueeze(0)  # (1, 1, H, W) for avg_pool2d
+    x = F.avg_pool2d(x, kernel_size=factor, stride=factor)  # stride = factor -> blocks do not overlap
+    return x.squeeze(0).squeeze(0)
+
+
+def downsample_depth(depth_mm: np.ndarray, factor: int) -> np.ndarray:
+    """
+    Shrink the ground-truth depth map the same way (average of each block).
+    If a block contains a background pixel (NaN), the result is NaN (= background).
+    """
+    if factor <= 1:
+        return depth_mm
+    H, W = depth_mm.shape
+    h, w = H // factor, W // factor
+    blocks = depth_mm[: h * factor, : w * factor].reshape(h, factor, w, factor)
+    return blocks.mean(axis=(1, 3))

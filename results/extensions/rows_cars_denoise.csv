@@ -1,0 +1,6 @@
+scene,experiment,variant,value,note
+cars,E4 denoising,GLVN | gauss 1.0,38.0916,
+cars,E4 denoising,GLVN | gauss 2.0,37.2597,
+cars,E4 denoising,GLVN | median 3,41.7051,
+cars,E4 denoising,DCTE | gauss 1.0,33.1217,
+cars,E4 denoising,DCTE | median 3,32.8117,

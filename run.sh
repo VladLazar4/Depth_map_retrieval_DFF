@@ -60,7 +60,7 @@ PYTHON_CMD=$(command -v python || command -v python3)
 echo "[SH] Using Python: $("$PYTHON_CMD" --version 2>&1) ($PYTHON_CMD)"
 
 # 2. Install required packages if missing
-if ! "$PYTHON_CMD" -c "import torch, numpy, cv2, matplotlib" 2>/dev/null; then
+if ! "$PYTHON_CMD" -c "import torch, numpy, cv2, matplotlib, h5py" 2>/dev/null; then
     echo "[SH] Installing required packages from requirements.txt..."
     "$PYTHON_CMD" -m pip install --upgrade pip
     if command -v nvidia-smi >/dev/null 2>&1; then
@@ -77,15 +77,33 @@ MODE="${1:-full}"
 
 if [ "$MODE" = "test_reconstruction" ]; then
     echo "[SH] Running reconstruction test..."
-    "$PYTHON_CMD" code/main.py test_reconstruction
+    "$PYTHON_CMD" code/main.py test_reconstruction "${@:2}"
 elif [ "$MODE" = "test_focus" ]; then
     echo "[SH] Running Part 2 focus operators test..."
-    "$PYTHON_CMD" code/main.py test_focus
+    "$PYTHON_CMD" code/main.py test_focus "${@:2}"
+elif [ "$MODE" = "test_voting" ]; then
+    echo "[SH] Running Part 3 voting test..."
+    "$PYTHON_CMD" code/main.py test_voting "${@:2}"
+elif [ "$MODE" = "analysis" ]; then
+    echo "[SH] Part 4 analysis: comparison with the paper (reads results/*/metrics.csv, a few seconds)..."
+    "$PYTHON_CMD" code/analysis.py
+elif [ "$MODE" = "extensions" ]; then
+    echo "[SH] Extensions beyond the paper on the 5 b<>com scenes (needs: bash run.sh download_bcom)..."
+    for part in main denoise; do
+        "$PYTHON_CMD" code/extensions.py --part $part "${@:2}"
+    done
+    "$PYTHON_CMD" code/extensions_report.py
+elif [ "$MODE" = "viewer" ]; then
+    echo "[SH] Interactive viewer (needs the focal stack from test_voting), e.g. bash run.sh viewer --data bcom/dices"
+    "$PYTHON_CMD" code/viewer.py "${@:2}"
+elif [ "$MODE" = "download_bcom" ]; then
+    echo "[SH] Downloading the paper's scenes from b<>com (1 frame per scene)..."
+    "$PYTHON_CMD" data/bcom/download_bcom.py "${@:2}"
 elif [ "$MODE" = "full" ]; then
     echo "[SH] Running full DFF pipeline..."
-    "$PYTHON_CMD" code/main.py
+    "$PYTHON_CMD" code/main.py full "${@:2}"
 else
     echo "[SH] Unknown argument: $MODE"
-    echo "Usage: bash run.sh [test_reconstruction|test_focus]"
+    echo "Usage: bash run.sh [full|test_reconstruction|test_focus|test_voting|analysis|extensions|viewer|download_bcom] [--data rook|bcom] [--downsample N]"
     exit 1
 fi
